@@ -2,7 +2,7 @@
 
 A real-time desktop copilot for Windows: it listens to any audio device output,
 transcribes it live, and streams back an AI-generated answer in a small
-always-on-top overlay — built with WPF and .NET 8.
+always-on-top overlay — built with WPF and .NET 8, Similar to Parakeet/Cloak .
 
 Point it at system/meeting audio, and it turns spoken questions into typed,
 tailored answers in seconds, using whichever LLM you prefer (Anthropic, Gemini,
@@ -87,7 +87,7 @@ Two projects:
 1. **Clone the repo**
 
    ```bash
-   git clone https://github.com/<your-username>/AskAnythingAI.git
+   git clone https://github.com/devshadab92/AskAnythingAI.git
    cd AskAnythingAI
    ```
 
@@ -163,8 +163,6 @@ before submitting a large PR.
 
 ## License
 
-*(Add your chosen license here — e.g. MIT — and include a `LICENSE` file in
-the repo root before publishing.)*
 
 ## Disclaimer
 

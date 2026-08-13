@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>false</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WASAPI loopback capture + resampling -->
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <!-- Official Deepgram .NET SDK for live/streaming transcription -->
+    <PackageReference Include="Deepgram" Version="6.9.0" />
+    <!-- PDF text extraction (resume/job description ingestion) -->
+    <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
+    <!-- Session/answer history persistence -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.8" />
+    <!-- Anthropic / Gemini calls both go over plain HttpClient (SSE streaming),
+         so no extra SDK package is required for either. -->
+  </ItemGroup>
+
+</Project>

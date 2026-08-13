@@ -1,0 +1,73 @@
+<Window x:Class="AskAnythingAI.App.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AskAnythingAI"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Width="640" Height="710"
+        WindowStartupLocation="Manual">
+    <Border CornerRadius="8" Padding="10" Background="#DD1E1E1E" MouseLeftButtonDown="Border_MouseLeftButtonDown">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Toolbar: action buttons on the left, close pinned to the right -->
+            <DockPanel Grid.Row="0" Margin="0,0,0,6" LastChildFill="False">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Button Content="Start" Command="{Binding StartCommand}" Padding="8,3" Margin="0,0,6,0"/>
+                    <Button Content="Stop" Command="{Binding StopCommand}" Padding="8,3" Margin="0,0,6,0"/>
+                    <Button Content="Answer" Command="{Binding TriggerAnswerCommand}" Padding="8,3" Margin="0,0,6,0"
+                            ToolTip="Ctrl+Shift+A from anywhere"/>
+                    <Button Content="⚙" Click="SettingsButton_Click" Padding="8,3" ToolTip="Settings"/>
+                </StackPanel>
+                <Button Content="✕" Click="CloseButton_Click" Padding="8,3" DockPanel.Dock="Right" ToolTip="Close"/>
+            </DockPanel>
+
+            <!-- Input device -->
+            <StackPanel Orientation="Horizontal" Grid.Row="1" Margin="0,0,0,4">
+                <TextBlock Text="Input:" Foreground="White" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <ComboBox Width="300" ItemsSource="{Binding AvailableDevices}"
+                          SelectedItem="{Binding SelectedDevice}" DisplayMemberPath="Name"/>
+            </StackPanel>
+
+            <!-- Status - always visible, never let a failure be invisible -->
+            <TextBlock Grid.Row="2" Text="{Binding StatusText}" Foreground="#FFD27A" FontSize="11"
+                       TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+            <!-- Live question - Grid (not StackPanel) so the TextBox is height-constrained
+                 by the row and the scrollbar actually engages instead of growing forever -->
+            <Grid Grid.Row="3" Margin="0,0,0,8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Text="Question:" Foreground="#AAAAAA" FontSize="11"/>
+                <TextBox Grid.Row="1" Text="{Binding TranscriptText, Mode=OneWay}" IsReadOnly="True"
+                         Background="Transparent" BorderThickness="0" Foreground="White"
+                         TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                         FontFamily="Segoe UI" FontSize="13"/>
+            </Grid>
+
+            <!-- Live answer -->
+            <Grid Grid.Row="4">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Text="Answer:" Foreground="#AAAAAA" FontSize="11"/>
+                <TextBox Grid.Row="1" Text="{Binding AnswerText, Mode=OneWay}" IsReadOnly="True"
+                         Background="Transparent" BorderThickness="0" Foreground="White"
+                         TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                         FontFamily="Segoe UI" FontSize="14"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

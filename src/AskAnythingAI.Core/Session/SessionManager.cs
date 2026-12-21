@@ -20,6 +20,7 @@ public sealed class SessionManager : IAsyncDisposable
     private readonly SessionHistoryRepository? _history;
 
     private readonly List<ChatMessage> _conversation = new();
+    private const int MaxHistoryMessages = 6; // last 3 question/answer pairs
     private CancellationTokenSource? _answerCts;
     private AudioResampler? _resampler;
 
@@ -155,6 +156,11 @@ public sealed class SessionManager : IAsyncDisposable
         _answerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
         _conversation.Add(new ChatMessage("user", question));
+
+        // Keep only the last few exchanges: every extra turn is re-processed by the model on
+        // each request, which makes local (CPU) answers slower and slower over a session.
+        while (_conversation.Count > MaxHistoryMessages) _conversation.RemoveAt(0);
+        while (_conversation.Count > 1 && _conversation[0].Role != "user") _conversation.RemoveAt(0);
 
         var answer = new StringBuilder();
         try

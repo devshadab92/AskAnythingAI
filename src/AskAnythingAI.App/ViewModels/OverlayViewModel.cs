@@ -14,13 +14,6 @@ using AskAnythingAI.Core.Transcription;
 
 namespace AskAnythingAI.App.ViewModels;
 
-public enum LlmProvider
-{
-    Anthropic,
-    Gemini,
-    OpenAI
-}
-
 /// <summary>
 /// Drives the overlay: lets the user pick an input device, start/stop a
 /// session, and shows the live question transcript + streamed answer. The
@@ -34,7 +27,22 @@ public sealed class OverlayViewModel : INotifyPropertyChanged, IAsyncDisposable
     private readonly StringBuilder _liveTranscript = new();
     private readonly StringBuilder _liveAnswer = new();
 
+    // Only the most recent part of the Question box is sent: the box accumulates the whole
+    // transcript, and a long prompt is what makes local CPU models slow.
+    private const int MaxQuestionChars = 600;
+    private const int MaxAdHocHistoryMessages = 6;
+
+    // Shared HttpClient for every LLM (online or local). A local model's first request after
+    // idle can take minutes while it loads into RAM/VRAM, so the default 100s timeout is too short.
+    private static readonly HttpClient LlmHttp = new() { Timeout = TimeSpan.FromMinutes(10) };
+
+    // Used when Answer is pressed with no live session running.
+    private readonly List<ChatMessage> _adHocConversation = new();
+    private CancellationTokenSource? _adHocCts;
+    private int? _adHocSessionId;
+
     private SessionManager? _session;
+    private IReportsLlmStats? _sessionStats;   // for showing timing after live-session answers
 
     private string _transcriptText = string.Empty;
     private string _answerText = string.Empty;
@@ -45,7 +53,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged, IAsyncDisposable
     public string TranscriptText
     {
         get => _transcriptText;
-        private set { _transcriptText = value; OnPropertyChanged(); }
+        set { _transcriptText = value; OnPropertyChanged(); }
     }
 
     public string AnswerText
@@ -85,6 +93,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged, IAsyncDisposable
     public RelayCommand StartCommand { get; }
     public RelayCommand StopCommand { get; }
     public RelayCommand TriggerAnswerCommand { get; }
+    public RelayCommand ClearQuestionCommand { get; }
 
     public OverlayViewModel()
     {
@@ -103,6 +112,11 @@ public sealed class OverlayViewModel : INotifyPropertyChanged, IAsyncDisposable
         StartCommand = new RelayCommand(async () => await StartAsync(), () => !IsRunning);
         StopCommand = new RelayCommand(async () => await StopAsync(), () => IsRunning);
         TriggerAnswerCommand = new RelayCommand(async () => await TriggerAnswerAsync());
+        ClearQuestionCommand = new RelayCommand(() =>
+        {
+            _liveTranscript.Clear();
+            TranscriptText = string.Empty;
+        });
     }
 
     private async Task StartAsync()
@@ -113,21 +127,18 @@ public sealed class OverlayViewModel : INotifyPropertyChanged, IAsyncDisposable
 
             var settings = AppSettings.Load();
 
-            if (string.IsNullOrWhiteSpace(settings.DeepgramApiKey))
+            var useWhisper = settings.TranscriptionProvider == "Whisper";
+
+            if (!useWhisper && string.IsNullOrWhiteSpace(settings.DeepgramApiKey))
             {
                 StatusText = "Error: Deepgram API key is empty - open Settings and add it.";
                 return;
             }
 
-            var providerKey = settings.Provider switch
+            var llmError = ValidateLlmSettings(settings);
+            if (llmError is not null)
             {
-                nameof(LlmProvider.Gemini) => settings.GeminiApiKey,
-                nameof(LlmProvider.OpenAI) => settings.OpenAiApiKey,
-                _ => settings.AnthropicApiKey
-            };
-            if (string.IsNullOrWhiteSpace(providerKey))
-            {
-                StatusText = $"Error: {settings.Provider} API key is empty - open Settings and add it.";
+                StatusText = $"Error: {llmError}";
                 return;
             }
 
@@ -141,24 +152,21 @@ public sealed class OverlayViewModel : INotifyPropertyChanged, IAsyncDisposable
             settings.Save();
 
             IAudioCaptureService audio = new WasapiLoopbackCaptureService(SelectedDevice.Id);
-            ITranscriptionService transcription = new DeepgramTranscriptionService(settings.DeepgramApiKey);
+            ITranscriptionService transcription = useWhisper
+                ? new WhisperTranscriptionService(settings.WhisperModel)
+                : new DeepgramTranscriptionService(settings.DeepgramApiKey);
 
-            ILlmClient llm = settings.Provider switch
-            {
-                nameof(LlmProvider.Gemini) => new GeminiLlmClient(new HttpClient(), settings.GeminiApiKey, settings.GeminiModel),
-                nameof(LlmProvider.OpenAI) => new OpenAiLlmClient(new HttpClient(), settings.OpenAiApiKey, settings.OpenAiModel),
-                _ => new AnthropicLlmClient(new HttpClient(), settings.AnthropicApiKey, settings.AnthropicModel)
-            };
+            if (useWhisper)
+                StatusText = "Loading Whisper model (first run downloads it - this can take a few minutes)...";
 
-            var context = new SessionContext
-            {
-                ResumeText = settings.ResumeText,
-                JobDescription = settings.JobDescription
-            };
+            ILlmClient llm = CreateLlmClient(settings);
+
+            var context = BuildContext(settings);
+            _sessionStats = llm as IReportsLlmStats;
 
             _session = new SessionManager(audio, transcription, llm, context, _history)
             {
-                AutoAnswerEnabled = true
+                AutoAnswerEnabled = false
             };
 
             _session.TranscriptUpdated += OnTranscriptUpdated;
@@ -209,28 +217,163 @@ public sealed class OverlayViewModel : INotifyPropertyChanged, IAsyncDisposable
 
     private async Task TriggerAnswerAsync()
     {
-        if (_session is null)
-        {
-            StatusText = "Start a session first.";
-            return;
-        }
-
-        var question = _liveTranscript.ToString();
+        // What is shown in the Question box is what gets sent: live transcript,
+        // or text the user typed/edited there.
+        var question = LatestPart(TranscriptText);
         if (string.IsNullOrWhiteSpace(question))
         {
-            StatusText = "No transcript captured yet - is audio actually playing through the selected input device?";
+            StatusText = "No question yet - speak, or type one in the Question box.";
             return;
         }
 
+        var settings = AppSettings.Load();
+
+        // Normal path: a live session owns the LLM client and conversation history.
+        if (_session is not null)
+        {
+            try
+            {
+                _liveAnswer.Clear();          // drop any partial text from a pre-empted answer
+                AnswerText = string.Empty;
+                StatusText = "Generating answer...";
+                await _session.TriggerAnswerAsync(question);
+            }
+            catch (Exception ex)
+            {
+                StatusText = $"Error: {ex.Message}";
+            }
+            return;
+        }
+
+        // No session (so no audio / speech-to-text needed): call the configured LLM directly.
+        await AskDirectAsync(question, settings);
+    }
+
+    /// <summary>
+    /// Creates the one generic client for whichever LLM (online or local) is configured in
+    /// Settings. Provider differences live entirely in the base URL, key and model name.
+    /// </summary>
+    private static ILlmClient CreateLlmClient(AppSettings settings)
+    {
+        var ep = settings.ActiveLlm;
+        return new OpenAiCompatibleLlmClient(LlmHttp, ep.BaseUrl, ep.ApiKey, ep.Model, ep.ExtraBodyJson);
+    }
+
+    private static string? ValidateLlmSettings(AppSettings settings)
+    {
+        var ep = settings.ActiveLlm;
+        var which = settings.Mode == LlmMode.Local ? "Local" : "Online";
+
+        if (string.IsNullOrWhiteSpace(ep.BaseUrl)) return $"{which} LLM base URL is empty - open Settings.";
+        if (string.IsNullOrWhiteSpace(ep.Model)) return $"{which} LLM model name is empty - open Settings.";
+        if (settings.Mode == LlmMode.Online && string.IsNullOrWhiteSpace(ep.ApiKey))
+            return "Online LLM API key is empty - open Settings and add it.";
+        return null;
+    }
+
+    /// <summary>
+    /// Calls the configured LLM straight from the Answer button, with no audio capture or
+    /// transcription involved. Tokens stream into AnswerText as they arrive.
+    /// </summary>
+    private async Task AskDirectAsync(string question, AppSettings settings)
+    {
+        var validationError = ValidateLlmSettings(settings);
+        if (validationError is not null)
+        {
+            StatusText = $"Error: {validationError}";
+            return;
+        }
+
+        ILlmClient llm;
         try
         {
-            StatusText = "Generating answer...";
-            await _session.TriggerAnswerAsync(question);
+            llm = CreateLlmClient(settings);
+        }
+        catch (Exception ex)   // e.g. malformed "Extra request JSON"
+        {
+            StatusText = $"Error: {ex.Message}";
+            return;
+        }
+
+        _adHocCts?.Cancel();
+        _adHocCts = new CancellationTokenSource();
+        var ct = _adHocCts.Token;
+
+        var ep = settings.ActiveLlm;
+        var context = BuildContext(settings);
+
+        _adHocConversation.Add(new ChatMessage("user", question));
+        while (_adHocConversation.Count > MaxAdHocHistoryMessages) _adHocConversation.RemoveAt(0);
+        while (_adHocConversation.Count > 1 && _adHocConversation[0].Role != "user") _adHocConversation.RemoveAt(0);
+
+        _liveAnswer.Clear();
+        AnswerText = string.Empty;
+        StatusText = settings.Mode == LlmMode.Local
+            ? $"Asking local model {ep.Model}... first reply can be slow while it loads."
+            : $"Asking {ep.Model}...";
+
+        var answer = new StringBuilder();
+        try
+        {
+            await foreach (var token in llm.StreamAnswerAsync(context.BuildSystemPrompt(), _adHocConversation, ct))
+            {
+                if (answer.Length == 0) StatusText = "Generating answer...";
+                answer.Append(token);
+                _liveAnswer.Append(token);
+                AnswerText = _liveAnswer.ToString();
+            }
+
+            _adHocConversation.Add(new ChatMessage("assistant", answer.ToString()));
+            _adHocSessionId ??= _history.StartSession();
+            _history.RecordQa(_adHocSessionId.Value, question, answer.ToString());
+            StatusText = (llm as IReportsLlmStats)?.LastStats?.Summary ?? (IsRunning ? "Listening" : "Done");
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer Answer press pre-empted this one - not an error.
+            RemoveLastUserMessage();
+        }
+        catch (HttpRequestException ex) when (ex.InnerException is System.Net.Sockets.SocketException)
+        {
+            RemoveLastUserMessage();
+            StatusText = $"Error: can't reach {ep.BaseUrl} - is the server running?";
         }
         catch (Exception ex)
         {
+            RemoveLastUserMessage();
+            // Providers explain 401 (bad key), 404 (unknown model) and 429 (quota) in the message body.
             StatusText = $"Error: {ex.Message}";
         }
+        finally
+        {
+            _liveAnswer.Clear();
+        }
+    }
+
+    private static SessionContext BuildContext(AppSettings settings) => new()
+    {
+        RolePrompt = settings.SystemPrompt,
+        // Resume / job description are optional and off by default to keep prompts short.
+        ResumeText = settings.IncludeResumeAndJd ? settings.ResumeText : null,
+        JobDescription = settings.IncludeResumeAndJd ? settings.JobDescription : null
+    };
+
+    /// <summary>Last ~MaxQuestionChars of the text, starting at a line boundary when possible.</summary>
+    private static string LatestPart(string? text)
+    {
+        text = text?.Trim() ?? string.Empty;
+        if (text.Length <= MaxQuestionChars) return text;
+
+        var tail = text[^MaxQuestionChars..];
+        var newline = tail.IndexOf('\n');
+        if (newline >= 0 && newline < tail.Length - 1) tail = tail[(newline + 1)..];
+        return tail.Trim();
+    }
+
+    private void RemoveLastUserMessage()
+    {
+        if (_adHocConversation.Count > 0 && _adHocConversation[^1].Role == "user")
+            _adHocConversation.RemoveAt(_adHocConversation.Count - 1);
     }
 
     private void OnTranscriptUpdated(object? sender, TranscriptSegment segment)
@@ -256,7 +399,8 @@ public sealed class OverlayViewModel : INotifyPropertyChanged, IAsyncDisposable
         Application.Current.Dispatcher.Invoke(() =>
         {
             _liveAnswer.Clear();
-            StatusText = "Listening";
+            var stats = _sessionStats?.LastStats;
+            StatusText = stats is null ? "Listening" : stats.Summary;
         });
     }
 
@@ -272,6 +416,9 @@ public sealed class OverlayViewModel : INotifyPropertyChanged, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _adHocCts?.Cancel();
+        if (_adHocSessionId is { } adHocId) _history.EndSession(adHocId);
+
         if (_session is not null)
         {
             await _session.StopAsync();

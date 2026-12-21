@@ -26,7 +26,7 @@ public partial class App : Application
     {
         // Process-wide Deepgram SDK cleanup - safe to call once here even though
         // DeepgramTranscriptionService instances are created/disposed per session.
-        DeepgramTranscriptionService.ShutdownLibrary();
+        try { DeepgramTranscriptionService.ShutdownLibrary(); } catch { /* Deepgram never initialised (local Whisper session) */ }
         base.OnExit(e);
     }
 }

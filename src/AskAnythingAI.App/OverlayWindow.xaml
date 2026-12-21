@@ -26,6 +26,8 @@
                     <Button Content="Stop" Command="{Binding StopCommand}" Padding="8,3" Margin="0,0,6,0"/>
                     <Button Content="Answer" Command="{Binding TriggerAnswerCommand}" Padding="8,3" Margin="0,0,6,0"
                             ToolTip="Ctrl+Shift+A from anywhere"/>
+                    <Button Content="Clear" Command="{Binding ClearQuestionCommand}" Padding="8,3" Margin="0,0,6,0"
+                            ToolTip="Clear the Question box so the next answer only sees the next question"/>
                     <Button Content="⚙" Click="SettingsButton_Click" Padding="8,3" ToolTip="Settings"/>
                 </StackPanel>
                 <Button Content="✕" Click="CloseButton_Click" Padding="8,3" DockPanel.Dock="Right" ToolTip="Close"/>
@@ -50,8 +52,9 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
                 <TextBlock Grid.Row="0" Text="Question:" Foreground="#AAAAAA" FontSize="11"/>
-                <TextBox Grid.Row="1" Text="{Binding TranscriptText, Mode=OneWay}" IsReadOnly="True"
-                         Background="Transparent" BorderThickness="0" Foreground="White"
+                <TextBox Grid.Row="1" Text="{Binding TranscriptText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AcceptsReturn="True"
+                         Background="Transparent" BorderThickness="0" Foreground="White" CaretBrush="White"
                          TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                          FontFamily="Segoe UI" FontSize="13"/>
             </Grid>

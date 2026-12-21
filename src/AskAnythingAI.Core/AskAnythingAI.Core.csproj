@@ -16,6 +16,10 @@
     <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
     <!-- Session/answer history persistence -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.8" />
+    <!-- Local speech-to-text (whisper.cpp). Runtime = CPU build; for NVIDIA GPUs swap in
+         Whisper.net.Runtime.Cuda, or Whisper.net.Runtime.Vulkan for other GPUs. -->
+    <PackageReference Include="Whisper.net" Version="1.9.0" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.0" />
     <!-- Anthropic / Gemini calls both go over plain HttpClient (SSE streaming),
          so no extra SDK package is required for either. -->
   </ItemGroup>

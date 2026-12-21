@@ -6,6 +6,15 @@ namespace AskAnythingAI.Core.Session;
 /// </summary>
 public sealed class SessionContext
 {
+    public const string DefaultRolePrompt =
+        "You are a Sr. Full Stack .NET application developer (C#, ASP.NET Core, Angular, SQL Server). " +
+        "Answer the interview question directly in at most 6 short sentences or one short code block, " +
+        "then one line of explanation. No preamble, no alternatives unless asked.";
+
+    /// <summary>Who the model should act as. Falls back to <see cref="DefaultRolePrompt"/> when empty.</summary>
+    public string? RolePrompt { get; set; }
+
+    // Optional: leave empty to keep the prompt short (much faster on local models).
     public string? ResumeText { get; set; }
     public string? JobDescription { get; set; }
     public string? ExtraInstructions { get; set; }
@@ -14,9 +23,7 @@ public sealed class SessionContext
     {
         var parts = new List<string>
         {
-            "You are an assistant helping the user prepare thoughtful, accurate answers " +
-            "to interview questions in real time. Be concise and structure answers so " +
-            "they're easy to skim and speak from."
+            string.IsNullOrWhiteSpace(RolePrompt) ? DefaultRolePrompt : RolePrompt.Trim()
         };
 
         if (!string.IsNullOrWhiteSpace(ResumeText))

@@ -1,31 +1,58 @@
 <Window x:Class="AskAnythingAI.App.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Settings" Width="480" Height="700"
+        Title="Settings" Width="480" Height="760"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize">
     <ScrollViewer Padding="14" VerticalScrollBarVisibility="Auto">
         <StackPanel>
-            <TextBlock Text="LLM Provider" FontWeight="Bold" Margin="0,0,0,4"/>
-            <ComboBox x:Name="ProviderCombo" Margin="0,0,0,10">
-                <ComboBoxItem Content="Anthropic"/>
-                <ComboBoxItem Content="Gemini"/>
-                <ComboBoxItem Content="OpenAI"/>
+            <TextBlock Text="AI model (LLM)" FontWeight="Bold" Margin="0,0,0,4"/>
+            <ComboBox x:Name="ModeCombo" Margin="0,0,0,6" SelectionChanged="ModeCombo_SelectionChanged">
+                <ComboBoxItem Content="Online LLM (cloud API)"/>
+                <ComboBoxItem Content="Local LLM (offline, runs on this PC)"/>
             </ComboBox>
 
-            <TextBlock Text="Anthropic API key" Margin="0,0,0,2"/>
-            <PasswordBox x:Name="AnthropicKeyBox" Margin="0,0,0,6"/>
-            <TextBlock Text="Anthropic model" Margin="0,0,0,2"/>
-            <TextBox x:Name="AnthropicModelBox" Margin="0,0,0,10"/>
+            <TextBlock Text="Provider preset (fills the URL below, or pick Custom)" Margin="0,0,0,2"/>
+            <ComboBox x:Name="PresetCombo" DisplayMemberPath="Name" Margin="0,0,0,6"
+                      SelectionChanged="PresetCombo_SelectionChanged"/>
 
-            <TextBlock Text="Gemini API key" Margin="0,0,0,2"/>
-            <PasswordBox x:Name="GeminiKeyBox" Margin="0,0,0,6"/>
-            <TextBlock Text="Gemini model" Margin="0,0,0,2"/>
-            <TextBox x:Name="GeminiModelBox" Margin="0,0,0,10"/>
+            <TextBlock Text="Base URL (OpenAI-compatible, including /v1)" Margin="0,0,0,2"/>
+            <TextBox x:Name="BaseUrlBox" Margin="0,0,0,6"/>
 
-            <TextBlock Text="OpenAI API key" Margin="0,0,0,2"/>
-            <PasswordBox x:Name="OpenAiKeyBox" Margin="0,0,0,6"/>
-            <TextBlock Text="OpenAI model" Margin="0,0,0,2"/>
-            <TextBox x:Name="OpenAiModelBox" Margin="0,0,0,10"/>
+            <TextBlock x:Name="ApiKeyLabel" Text="API key" Margin="0,0,0,2"/>
+            <PasswordBox x:Name="ApiKeyBox" Margin="0,0,0,6"/>
+
+            <TextBlock Text="Model name" Margin="0,0,0,2"/>
+            <ComboBox x:Name="ModelBox" IsEditable="True" Margin="0,0,0,6"/>
+
+            <TextBlock Text="Extra request JSON (optional, advanced)" Margin="0,0,0,2"/>
+            <TextBox x:Name="ExtraJsonBox" Margin="0,0,0,2" FontFamily="Consolas"/>
+            <TextBlock Text="Merged into every request, e.g. {&quot;max_tokens&quot;:250} or {&quot;reasoning_effort&quot;:&quot;none&quot;}."
+                       Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                <Button x:Name="ListModelsButton" Content="List models" Click="ListModels_Click" Padding="10,3" Margin="0,0,8,0"
+                        ToolTip="Asks the provider which model names your key can use, then fills the Model dropdown"/>
+                <Button x:Name="TestButton" Content="Test model" Click="TestModel_Click" Padding="10,3" Margin="0,0,10,0"/>
+                <TextBlock x:Name="TestStatus" VerticalAlignment="Center" Foreground="Gray" TextWrapping="Wrap" MaxWidth="230"
+                           Text="Uses the values above - no need to save first."/>
+            </StackPanel>
+            <TextBox x:Name="TestResultBox" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="130"
+                     VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Margin="0,0,0,10"/>
+            <Border Height="6"/>
+
+            <TextBlock Text="System prompt (who the AI should act as)" Margin="0,0,0,2"/>
+            <TextBox x:Name="SystemPromptBox" Margin="0,0,0,6" TextWrapping="Wrap" AcceptsReturn="True"
+                     MinHeight="60" VerticalScrollBarVisibility="Auto"/>
+            <CheckBox x:Name="IncludeResumeCheck" Margin="0,0,0,10"
+                      Content="Include resume and job description in prompts (makes local models slower)"/>
+
+            <TextBlock Text="Speech-to-text" Margin="0,0,0,2"/>
+            <ComboBox x:Name="SttCombo" Margin="0,0,0,6">
+                <ComboBoxItem Content="Deepgram (cloud)"/>
+                <ComboBoxItem Content="Local (Whisper)"/>
+            </ComboBox>
+            <TextBlock Text="Whisper model file (name is auto-downloaded on first use, or full path)" Margin="0,0,0,2"/>
+            <TextBox x:Name="WhisperModelBox" Margin="0,0,0,10"/>
 
             <TextBlock Text="Deepgram API key" Margin="0,0,0,2"/>
             <PasswordBox x:Name="DeepgramKeyBox" Margin="0,0,0,16"/>
